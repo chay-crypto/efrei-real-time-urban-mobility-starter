@@ -9,7 +9,10 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 import psycopg
+from cassandra import DriverException
+from cassandra.cluster import NoHostAvailable
 
+from data_pipeline.load_cassandra import write_history
 from data_pipeline.load_postgres import build_run_summary, database_url, save_snapshot
 from data_pipeline.transform import transform
 from starter.api.dott_api import GBFSError, get_vehicles
@@ -42,6 +45,7 @@ def run(connect: Callable[..., Any] = psycopg.connect) -> int:
 
     summary = build_run_summary(df, fetch_weather(), ingested_at)
 
+    # 1) PostgreSQL : photo courante (utilisée par l'API et le dashboard)
     try:
         with connect(database_url(), autocommit=True) as conn:
             saved = save_snapshot(conn, df, summary)
@@ -50,9 +54,19 @@ def run(connect: Callable[..., Any] = psycopg.connect) -> int:
         return 1
 
     log.info(
-        "%d véhicules enregistrés | disponibles : %d | critiques : %d",
+        "PostgreSQL : %d véhicules enregistrés | disponibles : %d | critiques : %d",
         saved, summary["available"], summary["critical"],
     )
+
+    # 2) Cassandra : historique. Si elle échoue, PostgreSQL est déjà à jour ;
+    #    on signale quand même l'échec (code 1) pour que la supervision le voie.
+    try:
+        history = write_history(df, ingested_at)
+    except (DriverException, NoHostAvailable) as exc:
+        log.error("Historisation Cassandra impossible : %s", exc)
+        return 1
+
+    log.info("Cassandra : %d lignes d'historique écrites", history)
     return 0
 
 
