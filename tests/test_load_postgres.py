@@ -179,26 +179,21 @@ def test_database_url_comes_from_environment(monkeypatch):
 
 # --- intégration : vraie base PostgreSQL (docker-compose.dev.yml) ------------
 
-def _real_connection():
+def test_integration_save_snapshot_twice_replaces_current_fleet(fleet):
+    """Tout se passe dans une transaction annulée à la fin (force_rollback) :
+    les vraies données de la base ne sont pas touchées."""
     try:
-        return psycopg.connect(load_postgres.database_url(), autocommit=True, connect_timeout=2)
+        conn = psycopg.connect(load_postgres.database_url(), autocommit=True, connect_timeout=2)
     except psycopg.OperationalError:
         pytest.skip("PostgreSQL non disponible : test d'intégration ignoré")
-
-
-def test_integration_save_snapshot_twice_replaces_current_fleet(fleet):
-    with _real_connection() as conn:
-        first = datetime(2000, 1, 1, tzinfo=timezone.utc)
-        second = datetime(2000, 1, 1, 0, 5, tzinfo=timezone.utc)
-        try:
-            save_snapshot(conn, fleet, build_run_summary(fleet, WEATHER, first))
-            save_snapshot(conn, fleet.head(2), build_run_summary(fleet.head(2), WEATHER, second))
-            count = conn.execute("SELECT count(*) FROM vehicles_current").fetchone()[0]
-            runs = conn.execute(
-                "SELECT total_vehicles FROM ingestion_runs WHERE ingested_at IN (%s, %s) "
-                "ORDER BY ingested_at", (first, second)).fetchall()
-            assert count == 2
-            assert [r[0] for r in runs] == [4, 2]
-        finally:
-            conn.execute("DELETE FROM ingestion_runs WHERE ingested_at IN (%s, %s)", (first, second))
-            conn.execute("DELETE FROM vehicles_current WHERE ingested_at = %s", (second,))
+    first = datetime(2000, 1, 1, tzinfo=timezone.utc)
+    second = datetime(2000, 1, 1, 0, 5, tzinfo=timezone.utc)
+    with conn, conn.transaction(force_rollback=True):
+        save_snapshot(conn, fleet, build_run_summary(fleet, WEATHER, first))
+        save_snapshot(conn, fleet.head(2), build_run_summary(fleet.head(2), WEATHER, second))
+        count = conn.execute("SELECT count(*) FROM vehicles_current").fetchone()[0]
+        runs = conn.execute(
+            "SELECT total_vehicles FROM ingestion_runs WHERE ingested_at IN (%s, %s) "
+            "ORDER BY ingested_at", (first, second)).fetchall()
+        assert count == 2
+        assert [r[0] for r in runs] == [4, 2]
