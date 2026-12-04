@@ -1,0 +1,86 @@
+# Toute la plateforme en local.
+#   Bases seules (développement) : docker compose up -d postgres cassandra
+#   Tout (bases + ETL + API + dashboard) : docker compose up -d --build
+# Les mots de passe ci-dessous ne servent qu'en local ; en production ils viennent de Secrets Kubernetes.
+
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: um-postgres
+    environment:
+      POSTGRES_DB: mobility
+      POSTGRES_USER: mobility
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mobility_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mobility -d mobility"]
+      interval: 5s
+      retries: 10
+
+  cassandra:
+    image: cassandra:4.1
+    container_name: um-cassandra
+    environment:
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+    ports:
+      - "9042:9042"
+    volumes:
+      - cassandra_data:/var/lib/cassandra
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'DESCRIBE KEYSPACES' > /dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 40s
+
+  etl:
+    build:
+      context: .
+      dockerfile: docker/etl.Dockerfile
+    image: ${DOCKERHUB_USER:-local}/mobility-etl:${TAG:-dev}
+    environment:
+      DATABASE_URL: postgresql://mobility:${POSTGRES_PASSWORD:-mobility_dev}@postgres:5432/mobility
+      CASSANDRA_HOSTS: cassandra
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cassandra:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    image: ${DOCKERHUB_USER:-local}/mobility-api:${TAG:-dev}
+    environment:
+      DATABASE_URL: postgresql://mobility:${POSTGRES_PASSWORD:-mobility_dev}@postgres:5432/mobility
+      APP_VERSION: ${TAG:-dev}
+      CORS_ORIGINS: http://localhost:8501
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/dashboard.Dockerfile
+    image: ${DOCKERHUB_USER:-local}/mobility-dashboard:${TAG:-dev}
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - api
+
+volumes:
+  pg_data:
+  cassandra_data:
