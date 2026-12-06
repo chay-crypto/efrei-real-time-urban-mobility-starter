@@ -132,6 +132,7 @@ pipeline {
                     kubectl -n $K8S_NAMESPACE set image deployment/api api=$DOCKERHUB_USER/mobility-api:$IMAGE_TAG
                     kubectl -n $K8S_NAMESPACE set image deployment/dashboard dashboard=$DOCKERHUB_USER/mobility-dashboard:$IMAGE_TAG
                     kubectl -n $K8S_NAMESPACE set image cronjob/etl etl=$DOCKERHUB_USER/mobility-etl:$IMAGE_TAG
+                    kubectl -n $K8S_NAMESPACE set env deployment/api APP_VERSION=$IMAGE_TAG
                     kubectl -n $K8S_NAMESPACE rollout status deployment/api --timeout=180s
                     kubectl -n $K8S_NAMESPACE rollout status deployment/dashboard --timeout=180s
                 '''

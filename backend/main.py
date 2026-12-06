@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from backend import metrics
 from backend.routers import health, stats, vehicles
 
 app = FastAPI(
@@ -26,6 +27,9 @@ app.add_middleware(
 )
 
 
+app.middleware("http")(metrics.track_requests)
+
+
 @app.exception_handler(psycopg.OperationalError)
 def database_unavailable(request: Request, exc: psycopg.OperationalError):
     return JSONResponse(status_code=503, content={"detail": "Base de données indisponible"})
@@ -34,3 +38,4 @@ def database_unavailable(request: Request, exc: psycopg.OperationalError):
 app.include_router(health.router)
 app.include_router(vehicles.router)
 app.include_router(stats.router)
+app.include_router(metrics.router)

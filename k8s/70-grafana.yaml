@@ -1,0 +1,172 @@
+# Grafana : source Prometheus et tableau de bord "Urban Mobility - Supervision" chargés
+# automatiquement (provisioning). Mot de passe admin dans le Secret grafana-admin
+# (créé à la main, jamais dans Git). Interface : http://192.168.252.2:30300
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-provisioning
+  namespace: monitoring
+data:
+  datasource.yaml: "apiVersion: 1\ndatasources:\n- name: Prometheus\n  uid: prometheus\n  type: prometheus\n  access: proxy\n\
+    \  url: http://prometheus.monitoring.svc:9090\n  isDefault: true\n"
+  dashboards.yaml: "apiVersion: 1\nproviders:\n- name: urban-mobility\n  folder: ''\n  type: file\n  options:\n    path: /var/lib/grafana/dashboards\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+  namespace: monitoring
+data:
+  urban-mobility.json: "{\n  \"uid\": \"urban-mobility\",\n  \"title\": \"Urban Mobility - Supervision\",\n  \"timezone\"\
+    : \"browser\",\n  \"refresh\": \"30s\",\n  \"schemaVersion\": 39,\n  \"time\": {\n    \"from\": \"now-6h\",\n    \"to\"\
+    : \"now\"\n  },\n  \"panels\": [\n    {\n      \"id\": 1,\n      \"type\": \"stat\",\n      \"title\": \"Véhicules\",\n\
+    \      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 4,\n        \"w\": 6,\n        \"x\": 0,\n        \"y\": 0\n      },\n      \"targets\": [\n     \
+    \   {\n          \"refId\": \"A\",\n          \"expr\": \"max(mobility_vehicles{state=\\\"total\\\"})\",\n          \"\
+    datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        }\n\
+    \      ],\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\n \
+    \         ]\n        },\n        \"colorMode\": \"value\"\n      },\n      \"fieldConfig\": {\n        \"defaults\": {},\n\
+    \        \"overrides\": []\n      }\n    },\n    {\n      \"id\": 2,\n      \"type\": \"stat\",\n      \"title\": \"Batterie\
+    \ critique (< 20 %)\",\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n\
+    \      },\n      \"gridPos\": {\n        \"h\": 4,\n        \"w\": 6,\n        \"x\": 6,\n        \"y\": 0\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"max(mobility_vehicles{state=\\\"\
+    critical\\\"})\",\n          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\
+    \n          }\n        }\n      ],\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n     \
+    \       \"lastNotNull\"\n          ]\n        },\n        \"colorMode\": \"value\"\n      },\n      \"fieldConfig\": {\n\
+    \        \"defaults\": {\n          \"thresholds\": {\n            \"mode\": \"absolute\",\n            \"steps\": [\n\
+    \              {\n                \"color\": \"green\",\n                \"value\": null\n              },\n         \
+    \     {\n                \"color\": \"orange\",\n                \"value\": 400\n              },\n              {\n \
+    \               \"color\": \"red\",\n                \"value\": 800\n              }\n            ]\n          }\n   \
+    \     },\n        \"overrides\": []\n      }\n    },\n    {\n      \"id\": 3,\n      \"type\": \"stat\",\n      \"title\"\
+    : \"Batterie moyenne\",\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n\
+    \      },\n      \"gridPos\": {\n        \"h\": 4,\n        \"w\": 6,\n        \"x\": 12,\n        \"y\": 0\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"max(mobility_battery_avg_pct)\",\n\
+    \          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n\
+    \        }\n      ],\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ]\n        },\n        \"colorMode\": \"value\"\n      },\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"percent\",\n          \"decimals\": 1\n        },\n        \"overrides\": []\n      }\n   \
+    \ },\n    {\n      \"id\": 4,\n      \"type\": \"stat\",\n      \"title\": \"Âge de la dernière collecte\",\n      \"\
+    datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n\
+    \        \"h\": 4,\n        \"w\": 6,\n        \"x\": 18,\n        \"y\": 0\n      },\n      \"targets\": [\n        {\n\
+    \          \"refId\": \"A\",\n          \"expr\": \"time() - max(mobility_last_ingestion_timestamp_seconds)\",\n     \
+    \     \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n   \
+    \     }\n      ],\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ]\n        },\n        \"colorMode\": \"value\"\n      },\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"s\",\n          \"thresholds\": {\n            \"mode\": \"absolute\",\n            \"steps\"\
+    : [\n              {\n                \"color\": \"green\",\n                \"value\": null\n              },\n     \
+    \         {\n                \"color\": \"orange\",\n                \"value\": 900\n              },\n              {\n\
+    \                \"color\": \"red\",\n                \"value\": 1800\n              }\n            ]\n          }\n \
+    \       },\n        \"overrides\": []\n      }\n    },\n    {\n      \"id\": 5,\n      \"type\": \"timeseries\",\n   \
+    \   \"title\": \"Flotte dans le temps\",\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 0,\n        \"\
+    y\": 4\n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"max(mobility_vehicles{state=\\\
+    \"available\\\"})\",\n          \"legendFormat\": \"disponibles\",\n          \"datasource\": {\n            \"type\"\
+    : \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        },\n        {\n          \"refId\": \"B\"\
+    ,\n          \"expr\": \"max(mobility_vehicles{state=\\\"critical\\\"})\",\n          \"legendFormat\": \"critiques\"\
+    ,\n          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n         \
+    \ }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {},\n        \"overrides\": []\n      }\n  \
+    \  },\n    {\n      \"id\": 6,\n      \"type\": \"timeseries\",\n      \"title\": \"Requêtes API par seconde (par route)\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n        \"y\": 4\n      },\n      \"targets\": [\n   \
+    \     {\n          \"refId\": \"A\",\n          \"expr\": \"sum by (route) (rate(api_requests_total{route!=\\\"/metrics\\\
+    \"}[5m]))\",\n          \"legendFormat\": \"{{route}}\",\n          \"datasource\": {\n            \"type\": \"prometheus\"\
+    ,\n            \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"reqps\"\n        },\n        \"overrides\": []\n      }\n    },\n    {\n      \"id\": 7,\n\
+    \      \"type\": \"timeseries\",\n      \"title\": \"Temps de réponse API (p95)\",\n      \"datasource\": {\n        \"\
+    type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 8,\n        \"\
+    w\": 12,\n        \"x\": 0,\n        \"y\": 12\n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\"\
+    ,\n          \"expr\": \"histogram_quantile(0.95, sum by (le, route) (rate(api_request_duration_seconds_bucket{route!=\\\
+    \"/metrics\\\"}[5m])))\",\n          \"legendFormat\": \"{{route}}\",\n          \"datasource\": {\n            \"type\"\
+    : \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\": {\n \
+    \       \"defaults\": {\n          \"unit\": \"s\"\n        },\n        \"overrides\": []\n      }\n    },\n    {\n  \
+    \    \"id\": 8,\n      \"type\": \"timeseries\",\n      \"title\": \"Erreurs API (5xx) et réplicas en ligne\",\n     \
+    \ \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\":\
+    \ {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n        \"y\": 12\n      },\n      \"targets\": [\n  \
+    \      {\n          \"refId\": \"A\",\n          \"expr\": \"sum(rate(api_requests_total{status=~\\\"5..\\\"}[5m])) or\
+    \ vector(0)\",\n          \"legendFormat\": \"erreurs 5xx /s\",\n          \"datasource\": {\n            \"type\": \"\
+    prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        },\n        {\n          \"refId\": \"B\",\n\
+    \          \"expr\": \"sum(up{job=\\\"mobility-api\\\"})\",\n          \"legendFormat\": \"réplicas API en ligne\",\n\
+    \          \"datasource\": {\n            \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n\
+    \        }\n      ],\n      \"fieldConfig\": {\n        \"defaults\": {},\n        \"overrides\": []\n      }\n    },\n\
+    \    {\n      \"id\": 9,\n      \"type\": \"timeseries\",\n      \"title\": \"Mémoire utilisée par pod (namespace mobility)\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 8,\n        \"w\": 24,\n        \"x\": 0,\n        \"y\": 20\n      },\n      \"targets\": [\n   \
+    \     {\n          \"refId\": \"A\",\n          \"expr\": \"sum by (pod) (container_memory_working_set_bytes{namespace=\\\
+    \"mobility\\\", container!=\\\"\\\"})\",\n          \"legendFormat\": \"{{pod}}\",\n          \"datasource\": {\n    \
+    \        \"type\": \"prometheus\",\n            \"uid\": \"prometheus\"\n          }\n        }\n      ],\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"bytes\"\n        },\n        \"overrides\": []\n      }\n    }\n \
+    \ ]\n}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grafana
+  template:
+    metadata:
+      labels:
+        app: grafana
+    spec:
+      containers:
+      - name: grafana
+        image: grafana/grafana:11.4.0
+        ports:
+        - containerPort: 3000
+        env:
+        - name: GF_SECURITY_ADMIN_USER
+          value: admin
+        - name: GF_SECURITY_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: grafana-admin
+              key: password
+        - name: GF_USERS_ALLOW_SIGN_UP
+          value: 'false'
+        - name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH
+          value: /var/lib/grafana/dashboards/urban-mobility.json
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 384Mi
+        volumeMounts:
+        - name: provisioning
+          mountPath: /etc/grafana/provisioning/datasources/datasource.yaml
+          subPath: datasource.yaml
+        - name: provisioning
+          mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml
+          subPath: dashboards.yaml
+        - name: dashboards
+          mountPath: /var/lib/grafana/dashboards
+      volumes:
+      - name: provisioning
+        configMap:
+          name: grafana-provisioning
+      - name: dashboards
+        configMap:
+          name: grafana-dashboards
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app: grafana
+  ports:
+  - port: 3000
+    targetPort: 3000
+    nodePort: 30300

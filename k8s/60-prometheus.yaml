@@ -1,0 +1,149 @@
+# Prometheus : collecte les métriques de l'API (/metrics, chaque réplica) et la mémoire
+# des conteneurs (cAdvisor via l'API Kubernetes). Règles d'alerte dans alerts.yml.
+# Interface : http://192.168.252.2:30090
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - nodes
+  - nodes/proxy
+  - nodes/metrics
+  - services
+  - endpoints
+  - pods
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus
+subjects:
+- kind: ServiceAccount
+  name: prometheus
+  namespace: monitoring
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: "global:\n  scrape_interval: 30s\n  evaluation_interval: 30s\nrule_files:\n- /etc/prometheus/alerts.yml\n\
+    scrape_configs:\n- job_name: prometheus\n  static_configs:\n  - targets:\n    - localhost:9090\n- job_name: mobility-api\n\
+    \  kubernetes_sd_configs:\n  - role: endpoints\n    namespaces:\n      names:\n      - mobility\n  relabel_configs:\n\
+    \  - source_labels:\n    - __meta_kubernetes_service_name\n    regex: api\n    action: keep\n  - source_labels:\n    -\
+    \ __meta_kubernetes_pod_name\n    target_label: pod\n- job_name: kubernetes-cadvisor\n  scheme: https\n  tls_config:\n\
+    \    ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt\n  authorization:\n    credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token\n\
+    \  kubernetes_sd_configs:\n  - role: node\n  relabel_configs:\n  - target_label: __address__\n    replacement: kubernetes.default.svc:443\n\
+    \  - source_labels:\n    - __meta_kubernetes_node_name\n    regex: (.+)\n    target_label: __metrics_path__\n    replacement:\
+    \ /api/v1/nodes/$1/proxy/metrics/cadvisor\n"
+  alerts.yml: "groups:\n- name: urban-mobility\n  rules:\n  - alert: ApiIndisponible\n    expr: sum(up{job=\"mobility-api\"\
+    }) == 0\n    for: 2m\n    labels:\n      severity: critical\n    annotations:\n      summary: Plus aucun réplica de l'API\
+    \ ne répond\n  - alert: BaseDeDonneesIndisponible\n    expr: max(mobility_database_up) == 0\n    for: 2m\n    labels:\n\
+    \      severity: critical\n    annotations:\n      summary: L'API n'arrive plus à joindre PostgreSQL\n  - alert: CollecteEnRetard\n\
+    \    expr: time() - max(mobility_last_ingestion_timestamp_seconds) > 1800\n    for: 5m\n    labels:\n      severity: warning\n\
+    \    annotations:\n      summary: Aucune collecte ETL depuis plus de 30 minutes\n  - alert: TropDeVehiculesCritiques\n\
+    \    expr: max(mobility_vehicles{state=\"critical\"}) / max(mobility_vehicles{state=\"total\"})\n      > 0.25\n    for:\
+    \ 15m\n    labels:\n      severity: warning\n    annotations:\n      summary: Plus de 25 % de la flotte a une batterie\
+    \ critique\n"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: prometheus
+  template:
+    metadata:
+      labels:
+        app: prometheus
+    spec:
+      serviceAccountName: prometheus
+      securityContext:
+        fsGroup: 65534
+      containers:
+      - name: prometheus
+        image: prom/prometheus:v2.55.1
+        args:
+        - --config.file=/etc/prometheus/prometheus.yml
+        - --storage.tsdb.path=/prometheus
+        - --storage.tsdb.retention.time=7d
+        ports:
+        - containerPort: 9090
+        readinessProbe:
+          httpGet:
+            path: /-/ready
+            port: 9090
+          periodSeconds: 10
+        resources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            memory: 512Mi
+        volumeMounts:
+        - name: config
+          mountPath: /etc/prometheus
+        - name: data
+          mountPath: /prometheus
+      volumes:
+      - name: config
+        configMap:
+          name: prometheus-config
+      - name: data
+        persistentVolumeClaim:
+          claimName: prometheus-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: prometheus-data
+  namespace: monitoring
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  type: NodePort
+  selector:
+    app: prometheus
+  ports:
+  - port: 9090
+    targetPort: 9090
+    nodePort: 30090
