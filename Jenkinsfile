@@ -53,14 +53,29 @@ pipeline {
         }
 
         stage('Analyse SonarQube') {
+            // L'image Docker officielle du scanner n'existe qu'en amd64 (la VM est en arm64) :
+            // on utilise donc le scanner "zip", qui tourne avec le Java déjà présent dans Jenkins.
+            // Il est téléchargé une seule fois puis gardé dans $JENKINS_HOME/tools.
+            environment {
+                SCANNER_VERSION = '6.2.1.4610'
+            }
             steps {
                 withSonarQubeEnv('sonarqube') {
                     sh '''
-                        docker run --rm --network host --volumes-from jenkins -w "$WORKSPACE" \
-                            -e SONAR_HOST_URL="$SONAR_HOST_URL" -e SONAR_TOKEN="$SONAR_AUTH_TOKEN" \
-                            sonarsource/sonar-scanner-cli \
-                            -Dsonar.projectBaseDir="$WORKSPACE" \
-                            -Dsonar.projectVersion="$IMAGE_TAG"
+                        SCANNER_DIR="$JENKINS_HOME/tools/sonar-scanner-$SCANNER_VERSION"
+                        if [ ! -x "$SCANNER_DIR/bin/sonar-scanner" ]; then
+                            mkdir -p "$JENKINS_HOME/tools"
+                            curl -fsSLo /tmp/sonar-scanner.zip \
+                                "https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-$SCANNER_VERSION.zip"
+                            python3 -m zipfile -e /tmp/sonar-scanner.zip "$JENKINS_HOME/tools/"
+                            chmod +x "$SCANNER_DIR"/bin/* "$SCANNER_DIR"/jre/bin/* 2>/dev/null || true
+                            rm -f /tmp/sonar-scanner.zip
+                        fi
+                        "$SCANNER_DIR/bin/sonar-scanner" \
+                            -Dsonar.host.url="$SONAR_HOST_URL" \
+                            -Dsonar.token="$SONAR_AUTH_TOKEN" \
+                            -Dsonar.projectVersion="$IMAGE_TAG" \
+                            -Dsonar.scanner.skipJreProvisioning=true
                     '''
                 }
             }
