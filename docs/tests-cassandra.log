@@ -1,0 +1,74 @@
+Début des tests : 06/12/2026 21:34:35
+
+==================================================================
+Scénario 1 - Cluster sain (3 nœuds)
+==================================================================
+--- nodetool status (vu depuis cassandra-0)
+UN  10.42.0.32  848.68 KiB  16      100.0%            bbe6350e-efe6-4242-a9b0-9d3041f6bc29  rack1
+UN  10.42.0.23  116.19 KiB  16      100.0%            28e52c24-b9ff-4887-b0d5-663cd4dfdc17  rack1
+UN  10.42.0.33  900.15 KiB  16      100.0%            45b94f77-e9e0-4264-b9ca-e933761f26ac  rack1
+  ONE   -> OK (15458 lignes)
+  QUORUM   -> OK (15458 lignes)
+  ALL   -> OK (15458 lignes)
+
+==================================================================
+Scénario 2 - Panne d'un nœud : suppression du pod cassandra-2
+==================================================================
+pod "cassandra-2" deleted from mobility namespace
+--- nodetool status (vu depuis cassandra-0)
+UN  10.42.0.32  848.68 KiB  16      100.0%            bbe6350e-efe6-4242-a9b0-9d3041f6bc29  rack1
+UN  10.42.0.23  116.19 KiB  16      100.0%            28e52c24-b9ff-4887-b0d5-663cd4dfdc17  rack1
+DN  10.42.0.33  900.15 KiB  16      100.0%            45b94f77-e9e0-4264-b9ca-e933761f26ac  rack1
+  ONE   -> OK (15458 lignes)
+  QUORUM   -> OK (15458 lignes)
+  ALL   -> ÉCHEC : <stdin>:1:NoHostAvailable: ('Unable to complete the operation against any hosts', {<Host: 127.0.0.1:9042 datacenter1>: Unavailable('Error fr
+  Attendu : ONE et QUORUM fonctionnent (2 nœuds sur 3), ALL échoue.
+
+==================================================================
+Scénario 3 - Écriture pendant la panne (ETL en QUORUM)
+==================================================================
+  ETL terminé avec succès malgré la panne :
+    2026-12-06 20:34:54,453 WARNING cassandra.cluster - Host 10.42.0.33:9042 has been marked down
+    2026-12-06 20:34:58,660 WARNING cassandra.pool - Error attempting to reconnect to 10.42.0.33:9042, scheduling retry in 2.16 seconds: [Errno 113] Tried connecting to [('10.42.0.33', 9042)]. Last error: No route to host
+    2026-12-06 20:34:59,382 INFO etl - Cassandra : 5168 lignes d'historique écrites
+
+==================================================================
+Scénario 4 - Retour du nœud (recréé automatiquement par le StatefulSet)
+==================================================================
+  cassandra-2 est de nouveau prêt
+--- nodetool status (vu depuis cassandra-0)
+UN  10.42.0.32  848.68 KiB  16      100.0%            bbe6350e-efe6-4242-a9b0-9d3041f6bc29  rack1
+UN  10.42.0.23  1.42 MiB    16      100.0%            28e52c24-b9ff-4887-b0d5-663cd4dfdc17  rack1
+UN  10.42.0.36  1.33 MiB    16      100.0%            45b94f77-e9e0-4264-b9ca-e933761f26ac  rack1
+  ONE   -> OK (20626 lignes)
+  QUORUM   -> OK (20626 lignes)
+  ALL   -> OK (20626 lignes)
+  Attendu : le pod revient avec le même nom et le même disque (PVC), ALL refonctionne.
+
+==================================================================
+Scénario 5 - Panne de deux nœuds (StatefulSet réduit à 1 réplica)
+==================================================================
+statefulset.apps/cassandra scaled
+--- nodetool status (vu depuis cassandra-0)
+DN  10.42.0.32  848.68 KiB  16      100.0%            bbe6350e-efe6-4242-a9b0-9d3041f6bc29  rack1
+UN  10.42.0.23  1.42 MiB    16      100.0%            28e52c24-b9ff-4887-b0d5-663cd4dfdc17  rack1
+DN  10.42.0.36  1.33 MiB    16      100.0%            45b94f77-e9e0-4264-b9ca-e933761f26ac  rack1
+  ONE   -> OK (20626 lignes)
+  QUORUM   -> ÉCHEC : <stdin>:1:NoHostAvailable: ('Unable to complete the operation against any hosts', {<Host: 127.0.0.1:9042 datacenter1>: Unavailable('Error fr
+  ALL   -> ÉCHEC : <stdin>:1:NoHostAvailable: ('Unable to complete the operation against any hosts', {<Host: 127.0.0.1:9042 datacenter1>: Unavailable('Error fr
+  Attendu : seul ONE fonctionne (1 nœud sur 3), QUORUM et ALL échouent.
+
+==================================================================
+Retour à la normale (3 réplicas)
+==================================================================
+statefulset.apps/cassandra scaled
+  cassandra-1 est de nouveau prêt
+  cassandra-2 est de nouveau prêt
+--- nodetool status (vu depuis cassandra-0)
+UN  10.42.0.37  1.58 MiB  16      100.0%            bbe6350e-efe6-4242-a9b0-9d3041f6bc29  rack1
+UN  10.42.0.23  1.44 MiB  16      100.0%            28e52c24-b9ff-4887-b0d5-663cd4dfdc17  rack1
+UN  10.42.0.38  1.72 MiB  16      100.0%            45b94f77-e9e0-4264-b9ca-e933761f26ac  rack1
+  ONE   -> OK (20626 lignes)
+  QUORUM   -> OK (20626 lignes)
+  ALL   -> OK (20626 lignes)
+Fin des tests : 06/12/2026 21:37:55
