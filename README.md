@@ -85,6 +85,22 @@ Sur la VM : `infra/vm/setup-vm.sh` crée la VM avec k3s et Docker, puis
 Les mots de passe sont créés à la main dans des Secrets Kubernetes (`mobility-secrets`,
 `grafana-admin`), ils ne sont jamais dans Git. Après ça, c'est Jenkins qui déploie.
 
+Variables d'environnement :
+
+| Variable | Utilisée par | Rôle |
+|---|---|---|
+| `DATABASE_URL` | ETL, API | Connexion PostgreSQL (vient du Secret `mobility-secrets`) |
+| `CASSANDRA_HOSTS` | ETL | Nœuds Cassandra, séparés par des virgules |
+| `CASSANDRA_KEYSPACE` | ETL | `mobility` par défaut |
+| `CASSANDRA_DC` | ETL | Datacenter (`datacenter1`) |
+| `CASSANDRA_RF` | ETL | Facteur de réplication (1 en local, 3 sur Kubernetes) |
+| `CASSANDRA_WRITE_CONSISTENCY` | ETL | Niveau d'écriture (`QUORUM`) |
+| `API_URL` | Dashboard | Adresse de l'API |
+| `CORS_ORIGINS` | API | Origines autorisées |
+| `APP_VERSION` | API | Version affichée (mise par Jenkins) |
+
+Le fichier `.env.example` montre les variables pour le lancement local ; le vrai `.env` n'est pas dans Git.
+
 Adresses : dashboard :30501, API :30080, Jenkins :8080, SonarQube :9000, Prometheus :30090,
 Grafana :30300 (sur 192.168.252.2).
 
@@ -102,6 +118,23 @@ Jenkins regarde la branche `dev` toutes les 5 minutes et lance le pipeline s'il 
 8. si le déploiement ou le smoke test échoue, retour à la version précédente (`rollout undo`).
 
 Résultat actuel : 119 tests, 94 % de couverture, Quality Gate validé.
+
+Les tests couvrent la transformation des données, le chargement PostgreSQL et Cassandra
+(avec des fausses connexions), toutes les routes de l'API, les métriques et le dashboard
+(avec `streamlit.testing`). Les tests d'intégration avec une vraie base sont ignorés
+quand PostgreSQL n'est pas lancé (c'est le cas dans Jenkins).
+
+Images publiées sur Docker Hub (tag `1.0.<build>-<commit>` et `latest`) :
+- https://hub.docker.com/r/chaycrypto/mobility-api
+- https://hub.docker.com/r/chaycrypto/mobility-etl
+- https://hub.docker.com/r/chaycrypto/mobility-dashboard
+
+Rollback : si le déploiement ou le smoke test échoue, le pipeline lance
+`kubectl rollout undo` sur l'API et le dashboard. On peut aussi le faire à la main :
+```bash
+kubectl -n mobility rollout history deployment/api
+kubectl -n mobility rollout undo deployment/api
+```
 Le jeton SonarQube et le jeton Docker Hub sont stockés dans les credentials Jenkins.
 
 ## Kubernetes
@@ -117,7 +150,12 @@ Le jeton SonarQube et le jeton Docker Hub sont stockés dans les credentials Jen
 
 J'ai écrit un script (`scripts/cassandra-failover.sh`) qui casse des nœuds et lit les données
 avec les niveaux ONE, QUORUM et ALL. Le résultat complet est dans `docs/tests-cassandra.log`.
-Le facteur de réplication est de 3, donc chaque donnée est sur les 3 nœuds.
+Configuration : keyspace `mobility`, stratégie `NetworkTopologyStrategy` avec
+`datacenter1: 3`, donc chaque donnée est copiée sur les 3 nœuds (un seul datacenter,
+un seul rack, snitch `GossipingPropertyFileSnitch`). Chaque nœud a son propre volume persistant.
+
+Protocole : pour chaque scénario, je lis la table avec `cqlsh` en ONE, QUORUM puis ALL
+depuis `cassandra-0`, et je regarde l'état du cluster avec `nodetool status`.
 
 | Scénario | Nœuds en ligne | ONE | QUORUM | ALL |
 |---|---|---|---|---|
@@ -140,6 +178,23 @@ Prometheus récupère aussi la mémoire des pods.
 Le dashboard Grafana montre ces indicateurs dans le temps. J'ai aussi mis 4 alertes dans
 Prometheus : API indisponible, base injoignable, pas de collecte depuis 30 minutes,
 plus de 25 % de véhicules en batterie critique.
+
+## Captures (preuves de fonctionnement)
+
+Les captures sont dans `docs/captures/` :
+
+| Capture | Ce qu'elle montre |
+|---|---|
+| ![](docs/captures/01-jenkins-pipeline.png) | Pipeline Jenkins complet en succès |
+| ![](docs/captures/02-sonarqube.png) | SonarQube : couverture et Quality Gate Passed |
+| ![](docs/captures/03-dockerhub.png) | Images publiées sur Docker Hub |
+| ![](docs/captures/04-pods.png) | État des pods Kubernetes |
+| ![](docs/captures/05-dashboard.png) | Dashboard métier avec la carte |
+| ![](docs/captures/06-dashboard-critiques.png) | Filtre batterie < 20 % |
+| ![](docs/captures/07-api.png) | Documentation de l'API |
+| ![](docs/captures/08-cassandra.png) | Tests de panne Cassandra |
+| ![](docs/captures/09-grafana.png) | Dashboard Grafana |
+| ![](docs/captures/10-prometheus-alertes.png) | Alertes Prometheus |
 
 ## Choix techniques
 
