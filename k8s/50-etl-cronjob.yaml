@@ -1,0 +1,36 @@
+# ETL : toutes les 10 minutes, récupère Dott + météo puis écrit dans PostgreSQL et Cassandra.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: etl
+  namespace: mobility
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid          # jamais deux ETL en même temps
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 300
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: etl
+              image: chaycrypto/mobility-etl:latest
+              env:
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: mobility-secrets
+                      key: DATABASE_URL
+                - name: CASSANDRA_HOSTS
+                  value: cassandra-0.cassandra,cassandra-1.cassandra,cassandra-2.cassandra
+                - name: CASSANDRA_RF
+                  value: "3"
+                - name: CASSANDRA_WRITE_CONSISTENCY
+                  value: QUORUM
+              resources:
+                requests: { cpu: 100m, memory: 256Mi }
+                limits: { memory: 512Mi }

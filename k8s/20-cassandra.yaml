@@ -1,0 +1,80 @@
+# Cassandra : historique des relevés, cluster de 3 nœuds (StatefulSet).
+# Le keyspace est créé par l'ETL avec un facteur de réplication de 3 (CASSANDRA_RF).
+# Mémoire réduite (heap 256 Mo) pour tenir dans la VM de 8 Go.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cassandra
+  namespace: mobility
+spec:
+  clusterIP: None   # service "headless" : un nom DNS stable par nœud
+  selector:
+    app: cassandra
+  ports:
+    - name: cql
+      port: 9042
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: cassandra
+  namespace: mobility
+spec:
+  serviceName: cassandra
+  replicas: 3
+  podManagementPolicy: OrderedReady   # un nœud après l'autre, sinon le cluster se forme mal
+  selector:
+    matchLabels:
+      app: cassandra
+  template:
+    metadata:
+      labels:
+        app: cassandra
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: cassandra
+          image: cassandra:4.1
+          ports:
+            - containerPort: 7000
+              name: intra-node
+            - containerPort: 9042
+              name: cql
+          env:
+            - name: CASSANDRA_CLUSTER_NAME
+              value: mobility-cluster
+            - name: CASSANDRA_SEEDS
+              value: cassandra-0.cassandra.mobility.svc.cluster.local
+            - name: CASSANDRA_DC
+              value: datacenter1
+            - name: CASSANDRA_RACK
+              value: rack1
+            - name: CASSANDRA_ENDPOINT_SNITCH
+              value: GossipingPropertyFileSnitch
+            - name: MAX_HEAP_SIZE
+              value: 256M
+            - name: HEAP_NEWSIZE
+              value: 64M
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "nodetool drain"]
+          readinessProbe:
+            tcpSocket:
+              port: 9042
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 200m, memory: 512Mi }
+            limits: { memory: 900Mi }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/cassandra
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
